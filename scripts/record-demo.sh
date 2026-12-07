@@ -23,7 +23,7 @@ while [ "$#" -gt 0 ]; do
             ;;
         *)
             if [ -n "$output_dir" ]; then
-                echo 'Usage: scripts/record-demo.sh [--mode normal|glass] [--auto-window] <new-output-directory>' >&2
+                echo 'Usage: scripts/record-demo.sh [--mode normal|glass|native-glass] [--auto-window] <new-output-directory>' >&2
                 exit 1
             fi
             output_dir="$1"
@@ -33,7 +33,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ -z "$output_dir" ]; then
-    echo 'Usage: scripts/record-demo.sh [--mode normal|glass] [--auto-window] <new-output-directory>' >&2
+    echo 'Usage: scripts/record-demo.sh [--mode normal|glass|native-glass] [--auto-window] <new-output-directory>' >&2
     exit 1
 fi
 

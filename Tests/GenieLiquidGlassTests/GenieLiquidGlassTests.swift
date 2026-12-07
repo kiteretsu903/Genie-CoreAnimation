@@ -86,4 +86,16 @@ final class GenieLiquidGlassTests: XCTestCase {
         window.forceActiveGlass = false
         XCTAssertFalse(imp(window, selector).boolValue)
     }
+
+    @MainActor func testNativeGlassBackdropAcceptsMultipleOutlines() {
+        _ = NSApplication.shared
+        let backdrop = GenieNativeGlassBackdrop(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let outer = CGPath(roundedRect: CGRect(x: 80, y: 132, width: 640, height: 356), cornerWidth: 24, cornerHeight: 24, transform: nil)
+        let inner1 = CGPath(roundedRect: CGRect(x: 102, y: 152, width: 224, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil)
+        let inner2 = CGPath(roundedRect: CGRect(x: 360, y: 152, width: 228, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil)
+        backdrop.update(outlines: [outer, inner1, inner2], visible: true)
+        XCTAssertFalse(backdrop.isHidden)
+        backdrop.update(outlines: [], visible: false)
+        XCTAssertTrue(backdrop.isHidden)
+    }
 }

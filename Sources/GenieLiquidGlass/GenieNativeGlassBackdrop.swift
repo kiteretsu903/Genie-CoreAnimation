@@ -4,7 +4,7 @@ import SwiftUI
 #if os(macOS) && compiler(>=6.2)
 @available(macOS 26.0, *)
 private final class GenieGlassOutlineState: ObservableObject {
-    @Published var path = Path()
+    @Published var paths: [Path] = []
 }
 
 @available(macOS 26.0, *)
@@ -17,13 +17,17 @@ private struct GenieGlassOutlineShape: Shape {
 private struct GenieNativeGlassMaterialView: View {
     @ObservedObject var state: GenieGlassOutlineState
     var body: some View {
-        Color.clear.glassEffect(.regular, in: GenieGlassOutlineShape(outline: state.path))
+        ZStack {
+            ForEach(Array(state.paths.enumerated()), id: \.offset) { _, outline in
+                Color.clear.glassEffect(.regular, in: GenieGlassOutlineShape(outline: outline))
+            }
+        }
     }
 }
 #endif
 
-/// Flipped AppKit host that renders a single live macOS 26+ `.glassEffect(.regular)`
-/// outline synced with `GenieLayerEffect`'s `liveMaterial` callback.
+/// Flipped AppKit host that renders one or more live macOS 26+ `.glassEffect(.regular)`
+/// outlines synced with `GenieLayerEffect`'s `liveMaterial` callback.
 @MainActor public final class GenieNativeGlassBackdrop: NSView {
     public static var isSupported: Bool {
         #if os(macOS) && compiler(>=6.2)
@@ -32,7 +36,7 @@ private struct GenieNativeGlassMaterialView: View {
         return false
     }
 
-    private var applyOutline: ((CGPath, Bool) -> Void)?
+    private var applyOutlines: (([CGPath], Bool) -> Void)?
 
     public override var isFlipped: Bool { true }
     public override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -61,24 +65,25 @@ private struct GenieNativeGlassMaterialView: View {
             hosting.frame = bounds
             hosting.setAccessibilityElement(false)
             addSubview(hosting)
-            applyOutline = { [weak self, weak hosting] path, visible in
+            applyOutlines = { [weak self, weak hosting] paths, visible in
                 guard let self, let hosting else { return }
                 self.isHidden = !visible
                 guard visible else { return }
                 if hosting.frame != self.bounds {
                     hosting.frame = self.bounds
                 }
-                let localPath: Path
-                if self.frame.origin != .zero {
-                    var offset = CGAffineTransform(translationX: -self.frame.minX, y: -self.frame.minY)
-                    localPath = Path(path.copy(using: &offset) ?? path)
+                let origin = self.frame.origin
+                let localPaths: [Path]
+                if origin != .zero {
+                    var offset = CGAffineTransform(translationX: -origin.x, y: -origin.y)
+                    localPaths = paths.map { Path($0.copy(using: &offset) ?? $0) }
                 } else {
-                    localPath = Path(path)
+                    localPaths = paths.map { Path($0) }
                 }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    state.path = localPath
+                    state.paths = localPaths
                 }
                 hosting.layoutSubtreeIfNeeded()
             }
@@ -86,9 +91,14 @@ private struct GenieNativeGlassMaterialView: View {
         #endif
     }
 
-    /// Updates the native glass outline in viewport coordinates.
+    /// Updates a single native glass outline in viewport coordinates.
     public func update(outline path: CGPath, visible: Bool) {
-        applyOutline?(path, visible)
+        applyOutlines?([path], visible)
+    }
+
+    /// Updates multiple native glass outlines in viewport coordinates.
+    public func update(outlines paths: [CGPath], visible: Bool) {
+        applyOutlines?(paths, visible)
     }
 
     public override func layout() {

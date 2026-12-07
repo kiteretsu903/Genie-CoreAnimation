@@ -1,21 +1,22 @@
 # Genie-CoreAnimation
 
-Genie-style transitions for macOS layers, with opening, closing, mid-animation reversal, and two optical modes (**Normal** and **Liquid Glass**). Built on [usagimaru’s GenieWarpMesh](https://github.com/usagimaru/GenieWarpMesh).
+Genie-style transitions for macOS layers, with opening, closing, mid-animation reversal, and three optical modes (**Normal**, **Hybrid Liquid Glass**, and **Pure Native Liquid Glass**). Built on [usagimaru’s GenieWarpMesh](https://github.com/usagimaru/GenieWarpMesh).
 
 ## Modes
 
-`Genie-CoreAnimation` supports two rendering modes in both the libraries (`GenieWarpMesh` + `GenieLiquidGlass`) and `GenieCADemo`:
+`Genie-CoreAnimation` supports three rendering modes in the libraries (`GenieWarpMesh` + `GenieLiquidGlass`) and `GenieCADemo`:
 
-1. **Normal (`NSVisualEffectView` + Pure Core Animation):** Precomputed `CAMeshTransform` keyframes deform the foreground layer while a synchronized `CAShapeLayer` mask shapes a sibling `NSVisualEffectView` live blur backdrop (macOS 14+).
-2. **Liquid Glass (Hybrid Native + Calibrated SDR Glass, macOS 26+):** Solves two macOS Liquid Glass pain points during Genie playback and panel usage:
+1. **Normal (`--mode normal`, macOS 14+):** Precomputed `CAMeshTransform` keyframes deform the foreground layer while a synchronized `CAShapeLayer` mask shapes a sibling `NSVisualEffectView` live blur backdrop.
+2. **Hybrid Liquid Glass (`--mode glass`, Recommended, macOS 26+):** Solves two macOS Liquid Glass pain points during Genie playback and panel usage:
    - **No gray-out on focus loss:** Uses the runtime-checked private AppKit hook `_hasActiveAppearance` (`GenieGlassAppearance`) so native `.glassEffect` stays optically active even when the window or non-activating panel is unfocused.
-   - **Smooth 60/120 Hz animation without post-settle crossfades:** Keeps only the outer panel backdrop on live `.glassEffect(.regular)` (synced to each mesh step via `GenieLayerEffect` `liveMaterial` and `GenieNativeGlassBackdrop`), while interior capsules, segmented controls, circular buttons, and folder cards use calibrated SDR glass (`GenieCalibratedGlass`, calibrated to ~95% visual parity with active native `.glassEffect(.regular)`), eliminating nested `GlassEffectContainer` SDF passes inside the mesh and avoiding runtime material swaps.
+   - **Smooth animation without post-settle crossfades:** Keeps only the outer panel backdrop on live `.glassEffect(.regular)` (synced via `GenieLayerEffect` `liveMaterial` and `GenieNativeGlassBackdrop`), while interior capsules, segmented controls, circular buttons, and folder cards use calibrated SDR glass (`GenieCalibratedGlass`, calibrated to ~95% visual match with active native `.glassEffect(.regular)`), eliminating nested `GlassEffectContainer` SDF passes inside the mesh and avoiding runtime material swaps.
+3. **Pure Native Liquid Glass (`--mode native-glass`, macOS 26+, comparison baseline):** Our best-tuned all-native Liquid Glass path with zero SDR substitution (`GenieNativeGlassBackdrop.update(outlines:visible:)` synchronizes the outer backdrop and all 6 interior `.glassEffect(.regular)` control/folder plates every frame alongside `_hasActiveAppearance`). Real-world testing on **Apple M4** showed perceptible stutter when rebuilding multiple custom-path SDFs every frame (higher-tier GPUs may handle it more smoothly), which directly motivated the calibrated SDR interior glass in **Hybrid Liquid Glass** mode. Kept as an in-app runnable baseline for side-by-side GPU/smoothness comparison (no separate video).
 
-## Liquid Glass Demo (macOS 26+)
+## Hybrid Liquid Glass Demo (macOS 26+)
 
-[![Genie Liquid Glass demo](docs/media/genie-ca-liquid-glass-poster.jpg)](docs/media/genie-ca-liquid-glass.mp4)
+https://github.com/user-attachments/assets/0f99e2e3-f6bf-4ac5-83ab-bc49da7005eb
 
-**[Watch the Liquid Glass demo →](docs/media/genie-ca-liquid-glass.mp4)** · 60 fps video · Native outer `.glassEffect` + calibrated interior glass · Dark & Light modes · Mid-motion reversal
+60 fps video · Native outer `.glassEffect` + calibrated interior glass · Dark & Light modes · Mid-motion reversal
 
 ```sh
 swift run -c release GenieCADemo --mode glass
@@ -31,7 +32,13 @@ https://github.com/user-attachments/assets/54fe4025-6b50-47c9-b723-90f4ef5f1a61
 swift run -c release GenieCADemo --mode normal
 ```
 
-Click **Toggle Genie** to open, close, or reverse the animation. Use the in-window controls to switch between **Normal** and **Liquid Glass**, toggle **Dark / Light** appearance, or test **Keep Glass Active Unfocused** against another window.
+To compare the all-native multi-SDF baseline on your Mac:
+
+```sh
+swift run -c release GenieCADemo --mode native-glass
+```
+
+Click **Toggle Genie** to open, close, or reverse the animation. All interactive switches are built directly into the demo window: **Normal / Hybrid Glass / Native Glass**, **Dark / Light**, **0.5s / 0.4s Fast** timing, **Bottom / Top / Left / Right** Genie direction, **Active Unfocused** (`_hasActiveAppearance`), and **Reduce Transparency**.
 
 ```sh
 swift test -c release
@@ -54,7 +61,7 @@ See the [integration guide](docs/USAGE.md), [AppKit demo](Examples/GenieCADemo/m
 
 ## Compatibility
 
-Requires macOS 14+ and Swift 5.9+ (hybrid native Liquid Glass requires macOS 26+ at runtime and Xcode/macOS 26+ SDK to compile `.glassEffect`; older macOS / SDKs fall back cleanly to Normal mode while `GenieCalibratedGlass` remains available).
+Requires macOS 14+ and Swift 5.9+ (hybrid and pure native Liquid Glass require macOS 26+ at runtime and Xcode/macOS 26+ SDK to compile `.glassEffect`; older macOS / SDKs fall back cleanly to Normal mode while `GenieCalibratedGlass` remains available).
 
 Uses private APIs, including `CAMeshTransform` (plus `CGSSetWindowWarp` in the legacy `GenieEffect` path) and AppKit’s `_hasActiveAppearance`, all with runtime availability and signature checks. Future macOS compatibility and App Store acceptance are not guaranteed. Handle playback failure and Reduce Motion in your app.
 

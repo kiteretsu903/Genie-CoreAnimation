@@ -69,7 +69,7 @@ effect.cancel()
 
 Check both the return value of `play` and `failureHandler`. Respect the user’s Reduce Motion preference in the host application.
 
-## Liquid Glass mode (`GenieLiquidGlass`, macOS 26+)
+## Liquid Glass modes (`GenieLiquidGlass`, macOS 26+)
 
 To keep smooth frame pacing on Liquid Glass without focus-loss gray-out or post-animation material crossfades, combine three pieces:
 
@@ -122,6 +122,10 @@ To keep smooth frame pacing on Liquid Glass without focus-loss gray-out or post-
    ```
 
    Because all interior glass controls use calibrated SDR SwiftUI shapes with zero live behind-window blur, `contentPlane.layer?.shouldRasterize = true` (`contentsFormat = .RGBA8Uint`, `preferredDynamicRange = .standard`) can be safely enabled during flight and turned off at settlement.
+
+### Pure Native multi-plate comparison baseline (`update(outlines:visible:)`)
+
+`GenieNativeGlassBackdrop` also exposes `update(outlines: [CGPath], visible: Bool)` to synchronize multiple interior native `.glassEffect(.regular)` outlines alongside the outer backdrop every frame via `liveMaterial` (`GenieCADemo --mode native-glass`). Real-world testing on **Apple M4** showed perceptible frame stutter when rebuilding multiple custom-path Liquid Glass SDFs every frame during Genie playback (higher-tier GPUs may handle this workload more smoothly). Using `GenieCalibratedGlass` for interior secondary surfaces eliminates that per-frame multi-SDF cost while keeping native `.glassEffect(.regular)` on the outer backdrop.
 
 ## Content, shadows and live blur
 

@@ -6,13 +6,17 @@ import SwiftUI
 enum DemoMode: String {
     case normal
     case glass
+    case nativeGlass = "native-glass"
 
     var displayName: String {
         switch self {
         case .normal: return "Normal"
-        case .glass: return "Liquid Glass"
+        case .glass: return "Hybrid Glass"
+        case .nativeGlass: return "Native Glass"
         }
     }
+
+    var usesGlass: Bool { self != .normal }
 }
 
 enum DemoAppearance: String {
@@ -45,8 +49,9 @@ final class DemoWindow: NSWindow {
 
 @MainActor
 private final class HeaderState: ObservableObject {
-    @Published var isGlass = true
+    @Published var mode: DemoMode = .glass
     @Published var isDark = true
+    @Published var reduceTransparency = false
     @Published var selectedSegment = 0
 }
 
@@ -57,13 +62,13 @@ private struct CalibratedHeaderBar: View {
     private let segments = ["Apps", "Categories", "List"]
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 0) {
             searchPill
                 .frame(width: 224, height: 34)
-            Spacer(minLength: 8)
+            Color.clear.frame(width: 34, height: 1)
             modePicker
                 .frame(width: 228, height: 34)
-            Spacer(minLength: 8)
+            Color.clear.frame(width: 34, height: 1)
             HStack(spacing: 8) {
                 circleButton(symbol: "square.grid.2x2", tag: 10)
                 circleButton(symbol: "gearshape", tag: 11)
@@ -108,12 +113,13 @@ private struct CalibratedHeaderBar: View {
                     } label: {
                         ZStack {
                             if state.selectedSegment == index {
-                                if state.isGlass {
+                                if state.mode == .glass {
                                     GenieCalibratedGlass.selection(
                                         shape: Capsule(),
                                         shapeBounds: CGRect(origin: .zero, size: segSize),
                                         containerSize: segSize,
-                                        dark: state.isDark
+                                        dark: state.isDark,
+                                        reduceTransparency: state.reduceTransparency
                                     )
                                 } else {
                                     Capsule()
@@ -153,14 +159,18 @@ private struct CalibratedHeaderBar: View {
 
     @ViewBuilder
     private func plateBackground<S: Shape>(shape: S, bounds: CGRect, size: CGSize) -> some View {
-        if state.isGlass {
+        switch state.mode {
+        case .glass:
             GenieCalibratedGlass.button(
                 shape: shape,
                 shapeBounds: bounds,
                 containerSize: size,
-                dark: state.isDark
+                dark: state.isDark,
+                reduceTransparency: state.reduceTransparency
             )
-        } else {
+        case .nativeGlass:
+            Color.clear
+        case .normal:
             shape
                 .fill((state.isDark ? Color.white : Color.black).opacity(state.isDark ? 0.10 : 0.06))
                 .overlay(shape.stroke((state.isDark ? Color.white : Color.black).opacity(0.12), lineWidth: 0.5))
@@ -170,7 +180,8 @@ private struct CalibratedHeaderBar: View {
 
 private struct CalibratedFolderPlateView: View {
     let dark: Bool
-    let isGlass: Bool
+    let mode: DemoMode
+    let reduceTransparency: Bool
     let title: String
     let miniIcons: [NSImage]
 
@@ -179,15 +190,19 @@ private struct CalibratedFolderPlateView: View {
         let boxRect = CGRect(origin: .zero, size: boxSize)
         VStack(spacing: 6) {
             ZStack {
-                if isGlass {
+                switch mode {
+                case .glass:
                     GenieCalibratedGlass.folder(
                         shape: RoundedRectangle(cornerRadius: 20, style: .continuous),
                         shapeBounds: boxRect,
                         containerSize: boxSize,
                         dark: dark,
+                        reduceTransparency: reduceTransparency,
                         includeShadow: true
                     )
-                } else {
+                case .nativeGlass:
+                    Color.clear
+                case .normal:
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .fill((dark ? Color.white : Color.black).opacity(dark ? 0.11 : 0.07))
                         .overlay(
@@ -213,7 +228,7 @@ private struct CalibratedFolderPlateView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(dark ? .white : .black)
         }
-        .frame(width: 92, height: 102)
+        .frame(width: 92, height: 102, alignment: .top)
         .environment(\.colorScheme, dark ? .dark : .light)
     }
 
@@ -233,16 +248,17 @@ final class Demo: NSObject, NSApplicationDelegate {
     private let cardRectBottomLeft = CGRect(x: 80, y: 112, width: 640, height: 356)
     private let cardCornerRadius: CGFloat = 24
     private let viewportRect = CGRect(x: 0, y: 0, width: 800, height: 600)
-    private let mouthRect = CGRect(x: 360, y: 68, width: 80, height: 0.5)
 
     private var window: DemoWindow!
     private let root = FlippedView()
+    private let controlsHost = FlippedView()
     private let shadowPlane = FlippedView()
     private let shadowHost = FlippedView()
     private let shadowLayer = CALayer()
     private let normalBackdrop = NSVisualEffectView()
     private let normalBackdropMask = CAShapeLayer()
     private let glassBackdrop = GenieNativeGlassBackdrop()
+    private let nativeInteriorBackdrop = GenieNativeGlassBackdrop()
     private let plane = FlippedView()
     private let card = FlippedView()
     private let headerState = HeaderState()
@@ -254,16 +270,23 @@ final class Demo: NSObject, NSApplicationDelegate {
     private var expanded = true
     private var mode: DemoMode = GenieNativeGlassBackdrop.isSupported ? .glass : .normal
     private var appearance: DemoAppearance = .dark
+    private var timingProfile: GenieTimingProfile = .standard
+    private var genieDirection: GenieDirection = .bottom
+    private var reduceTransparency = false
     private var phaseStatus = "Expanded"
 
     private let phaseLabel = NSTextField(labelWithString: "")
     private var modeControl: NSSegmentedControl?
     private var appearanceControl: NSSegmentedControl?
+    private var timingControl: NSSegmentedControl?
+    private var directionControl: NSSegmentedControl?
     private var activeGlassButton: NSButton?
+    private var reduceTransparencyButton: NSButton?
     private let toggleButton = NSButton(title: "Toggle Genie", target: nil, action: nil)
 
     private var recordDirectory: URL?
     private var autoSelectWindow = false
+    private var showInteractiveControls = true
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         parseArguments()
@@ -293,15 +316,15 @@ final class Demo: NSObject, NSApplicationDelegate {
         let title = NSTextField(labelWithString: "Genie-CoreAnimation")
         title.font = .systemFont(ofSize: 22, weight: .semibold)
         title.textColor = NSColor(srgbRed: 0.04, green: 0.12, blue: 0.17, alpha: 1)
-        title.frame = NSRect(x: 80, y: 38, width: 340, height: 32)
+        title.frame = NSRect(x: 80, y: 34, width: 280, height: 32)
         root.addSubview(title)
 
-        phaseLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        phaseLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
         phaseLabel.textColor = NSColor(srgbRed: 0.04, green: 0.12, blue: 0.17, alpha: 0.82)
-        phaseLabel.frame = NSRect(x: 80, y: 74, width: 360, height: 22)
+        phaseLabel.frame = NSRect(x: 80, y: 68, width: 280, height: 22)
         root.addSubview(phaseLabel)
 
-        if !isRecording {
+        if showInteractiveControls {
             setUpInteractiveControls()
         }
 
@@ -355,9 +378,12 @@ final class Demo: NSObject, NSApplicationDelegate {
         normalBackdrop.layer?.mask = normalBackdropMask
         root.addSubview(normalBackdrop)
 
-        // Liquid Glass mode backdrop: live .glassEffect(.regular) outline host.
+        // Liquid Glass mode backdrops: outer native plate, plus interior native
+        // plates when running the all-native comparison baseline.
         glassBackdrop.frame = root.bounds
         root.addSubview(glassBackdrop)
+        nativeInteriorBackdrop.frame = root.bounds
+        root.addSubview(nativeInteriorBackdrop)
 
         // Foreground mesh plane.
         plane.frame = root.bounds
@@ -394,7 +420,7 @@ final class Demo: NSObject, NSApplicationDelegate {
         let args = CommandLine.arguments
         if let idx = args.firstIndex(of: "--mode"), args.count > idx + 1,
            let requested = DemoMode(rawValue: args[idx + 1].lowercased()) {
-            if requested == .glass, !GenieNativeGlassBackdrop.isSupported {
+            if requested.usesGlass, !GenieNativeGlassBackdrop.isSupported {
                 mode = .normal
             } else {
                 mode = requested
@@ -408,22 +434,31 @@ final class Demo: NSObject, NSApplicationDelegate {
             recordDirectory = URL(fileURLWithPath: args[idx + 1], isDirectory: true)
         }
         autoSelectWindow = args.contains("--auto-window")
+        showInteractiveControls = (recordDirectory == nil) || args.contains("--show-controls")
     }
 
     private func setUpInteractiveControls() {
+        // Keep header controls legible on the bright glacier sky even when the card uses Dark Aqua.
+        controlsHost.frame = NSRect(x: 368, y: 26, width: 356, height: 86)
+        controlsHost.appearance = NSAppearance(named: .aqua)
+        root.addSubview(controlsHost)
+
         let modeSeg = NSSegmentedControl(
-            labels: ["Normal", "Liquid Glass"],
+            labels: ["Normal", "Hybrid Glass", "Native Glass"],
             trackingMode: .selectOne,
             target: self,
             action: #selector(changeMode(_:))
         )
-        modeSeg.selectedSegment = mode == .normal ? 0 : 1
+        modeSeg.controlSize = .small
+        modeSeg.font = .systemFont(ofSize: 11, weight: .medium)
+        modeSeg.selectedSegment = mode == .normal ? 0 : (mode == .glass ? 1 : 2)
         modeSeg.setEnabled(GenieNativeGlassBackdrop.isSupported, forSegment: 1)
+        modeSeg.setEnabled(GenieNativeGlassBackdrop.isSupported, forSegment: 2)
         if !GenieNativeGlassBackdrop.isSupported {
             modeSeg.toolTip = "Liquid Glass requires macOS 26+"
         }
-        modeSeg.frame = NSRect(x: 472, y: 42, width: 152, height: 26)
-        root.addSubview(modeSeg)
+        modeSeg.frame = NSRect(x: 0, y: 0, width: 250, height: 24)
+        controlsHost.addSubview(modeSeg)
         modeControl = modeSeg
 
         let appearanceSeg = NSSegmentedControl(
@@ -432,20 +467,62 @@ final class Demo: NSObject, NSApplicationDelegate {
             target: self,
             action: #selector(changeAppearance(_:))
         )
+        appearanceSeg.controlSize = .small
+        appearanceSeg.font = .systemFont(ofSize: 11, weight: .medium)
         appearanceSeg.selectedSegment = appearance == .dark ? 0 : 1
-        appearanceSeg.frame = NSRect(x: 632, y: 42, width: 88, height: 26)
-        root.addSubview(appearanceSeg)
+        appearanceSeg.frame = NSRect(x: 256, y: 0, width: 96, height: 24)
+        controlsHost.addSubview(appearanceSeg)
         appearanceControl = appearanceSeg
 
+        let timingSeg = NSSegmentedControl(
+            labels: ["0.5s", "0.4s Fast"],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(changeTiming(_:))
+        )
+        timingSeg.controlSize = .small
+        timingSeg.font = .systemFont(ofSize: 11, weight: .medium)
+        timingSeg.selectedSegment = timingProfile == .standard ? 0 : 1
+        timingSeg.frame = NSRect(x: 0, y: 31, width: 132, height: 24)
+        controlsHost.addSubview(timingSeg)
+        timingControl = timingSeg
+
+        let dirSeg = NSSegmentedControl(
+            labels: ["Bottom", "Top", "Left", "Right"],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(changeDirection(_:))
+        )
+        dirSeg.controlSize = .small
+        dirSeg.font = .systemFont(ofSize: 11, weight: .medium)
+        dirSeg.selectedSegment = 0
+        dirSeg.frame = NSRect(x: 138, y: 31, width: 214, height: 24)
+        controlsHost.addSubview(dirSeg)
+        directionControl = dirSeg
+
         let activeBtn = NSButton(
-            checkboxWithTitle: "Keep Glass Active Unfocused",
+            checkboxWithTitle: "Active Unfocused",
             target: self,
             action: #selector(toggleActiveGlass(_:))
         )
+        activeBtn.controlSize = .small
+        activeBtn.font = .systemFont(ofSize: 11, weight: .medium)
         activeBtn.state = window.prefersActiveGlass ? .on : .off
-        activeBtn.frame = NSRect(x: 472, y: 74, width: 248, height: 20)
-        root.addSubview(activeBtn)
+        activeBtn.frame = NSRect(x: 0, y: 63, width: 146, height: 18)
+        controlsHost.addSubview(activeBtn)
         activeGlassButton = activeBtn
+
+        let reduceBtn = NSButton(
+            checkboxWithTitle: "Reduce Transparency",
+            target: self,
+            action: #selector(toggleReduceTransparency(_:))
+        )
+        reduceBtn.controlSize = .small
+        reduceBtn.font = .systemFont(ofSize: 11, weight: .medium)
+        reduceBtn.state = reduceTransparency ? .on : .off
+        reduceBtn.frame = NSRect(x: 152, y: 63, width: 196, height: 18)
+        controlsHost.addSubview(reduceBtn)
+        reduceTransparencyButton = reduceBtn
     }
 
     private func buildCardContents() {
@@ -490,7 +567,8 @@ final class Demo: NSObject, NSApplicationDelegate {
             let host = NSHostingView(
                 rootView: CalibratedFolderPlateView(
                     dark: appearance == .dark,
-                    isGlass: mode == .glass,
+                    mode: mode,
+                    reduceTransparency: reduceTransparency,
                     title: spec.title,
                     miniIcons: miniImages
                 )
@@ -535,20 +613,40 @@ final class Demo: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var effectiveMode: DemoMode {
+        mode.usesGlass && !GenieNativeGlassBackdrop.isSupported ? .normal : mode
+    }
+
+    private func interiorCardLocalOutlines() -> [CGPath] {
+        [
+            CGPath(roundedRect: CGRect(x: 22, y: 20, width: 224, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil),
+            CGPath(roundedRect: CGRect(x: 280, y: 20, width: 228, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil),
+            CGPath(roundedRect: CGRect(x: 542, y: 20, width: 34, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil),
+            CGPath(roundedRect: CGRect(x: 584, y: 20, width: 34, height: 34), cornerWidth: 17, cornerHeight: 17, transform: nil),
+            CGPath(roundedRect: CGRect(x: 25, y: 76, width: 78, height: 78), cornerWidth: 20, cornerHeight: 20, transform: nil),
+            CGPath(roundedRect: CGRect(x: 525, y: 76, width: 78, height: 78), cornerWidth: 20, cornerHeight: 20, transform: nil),
+        ]
+    }
+
     private func applyModeAndAppearance(resetBackdropOutline: Bool) {
-        let isGlass = mode == .glass && GenieNativeGlassBackdrop.isSupported
+        let activeMode = effectiveMode
+        let isGlass = activeMode.usesGlass
+        let isNativeGlass = activeMode == .nativeGlass
         let isDark = appearance == .dark
         root.appearance = appearance.nsAppearance
         normalBackdrop.appearance = appearance.nsAppearance
         glassBackdrop.appearance = appearance.nsAppearance
+        nativeInteriorBackdrop.appearance = appearance.nsAppearance
         card.appearance = appearance.nsAppearance
 
-        headerState.isGlass = isGlass
+        headerState.mode = activeMode
         headerState.isDark = isDark
+        headerState.reduceTransparency = reduceTransparency
         for entry in folderHosts {
             entry.host.rootView = CalibratedFolderPlateView(
                 dark: isDark,
-                isGlass: isGlass,
+                mode: activeMode,
+                reduceTransparency: reduceTransparency,
                 title: entry.title,
                 miniIcons: entry.icons
             )
@@ -559,6 +657,7 @@ final class Demo: NSObject, NSApplicationDelegate {
 
         normalBackdrop.isHidden = isGlass || !expanded
         glassBackdrop.isHidden = !isGlass || !expanded
+        nativeInteriorBackdrop.isHidden = !isNativeGlass || !expanded
         shadowPlane.isHidden = !isGlass || !expanded
 
         if resetBackdropOutline {
@@ -576,6 +675,13 @@ final class Demo: NSObject, NSApplicationDelegate {
                     transform: nil
                 )
                 glassBackdrop.update(outline: restingPath, visible: expanded)
+                if isNativeGlass {
+                    var offset = CGAffineTransform(translationX: cardFlipped.minX, y: cardFlipped.minY)
+                    let interiorPaths = interiorCardLocalOutlines().compactMap { $0.copy(using: &offset) }
+                    nativeInteriorBackdrop.update(outlines: interiorPaths, visible: expanded)
+                } else {
+                    nativeInteriorBackdrop.update(outlines: [], visible: false)
+                }
                 shadowLayer.shadowOpacity = isDark ? 0.30 : 0.16
             } else {
                 normalBackdropMask.path = CGPath(
@@ -584,17 +690,22 @@ final class Demo: NSObject, NSApplicationDelegate {
                     cornerHeight: cardCornerRadius,
                     transform: nil
                 )
+                nativeInteriorBackdrop.update(outlines: [], visible: false)
             }
         }
         updatePhaseLabel()
     }
 
     private func updatePhaseLabel() {
-        phaseLabel.stringValue = "\(mode.displayName) · \(appearance.displayName) · \(phaseStatus)"
+        phaseLabel.stringValue = "\(effectiveMode.displayName) · \(appearance.displayName) · \(phaseStatus)"
     }
 
     @objc private func changeMode(_ sender: NSSegmentedControl) {
-        mode = sender.selectedSegment == 0 ? .normal : .glass
+        switch sender.selectedSegment {
+        case 0: mode = .normal
+        case 1: mode = .glass
+        default: mode = .nativeGlass
+        }
         applyModeAndAppearance(resetBackdropOutline: !effect.isAnimating)
     }
 
@@ -603,9 +714,41 @@ final class Demo: NSObject, NSApplicationDelegate {
         applyModeAndAppearance(resetBackdropOutline: !effect.isAnimating)
     }
 
+    @objc private func changeTiming(_ sender: NSSegmentedControl) {
+        timingProfile = sender.selectedSegment == 0 ? .standard : .gentleFast
+    }
+
+    @objc private func changeDirection(_ sender: NSSegmentedControl) {
+        switch sender.selectedSegment {
+        case 0: genieDirection = .bottom
+        case 1: genieDirection = .top
+        case 2: genieDirection = .left
+        default: genieDirection = .right
+        }
+    }
+
     @objc private func toggleActiveGlass(_ sender: NSButton) {
         window.prefersActiveGlass = sender.state == .on
         glassBackdrop.needsDisplay = true
+        nativeInteriorBackdrop.needsDisplay = true
+    }
+
+    @objc private func toggleReduceTransparency(_ sender: NSButton) {
+        reduceTransparency = sender.state == .on
+        applyModeAndAppearance(resetBackdropOutline: !effect.isAnimating)
+    }
+
+    private func mouthRect(for direction: GenieDirection) -> CGRect {
+        switch direction {
+        case .bottom, .auto:
+            return CGRect(x: 360, y: 68, width: 80, height: 0.5)
+        case .top:
+            return CGRect(x: 360, y: 492, width: 80, height: 0.5)
+        case .left:
+            return CGRect(x: 18, y: 250, width: 0.5, height: 80)
+        case .right:
+            return CGRect(x: 782, y: 250, width: 0.5, height: 80)
+        }
     }
 
     @objc private func toggle() {
@@ -620,9 +763,12 @@ final class Demo: NSObject, NSApplicationDelegate {
         updatePhaseLabel()
 
         plane.isHidden = false
-        let useGlass = mode == .glass && GenieNativeGlassBackdrop.isSupported
+        let activeMode = effectiveMode
+        let useGlass = activeMode.usesGlass
+        let useNativeInterior = activeMode == .nativeGlass
         normalBackdrop.isHidden = useGlass
         glassBackdrop.isHidden = !useGlass
+        nativeInteriorBackdrop.isHidden = !useNativeInterior
         shadowPlane.isHidden = !useGlass
 
         plane.layer?.contentsFormat = .RGBA8Uint
@@ -638,21 +784,32 @@ final class Demo: NSObject, NSApplicationDelegate {
             cornerHeight: cardCornerRadius,
             transform: nil
         )
+        let interiorOutlines = useNativeInterior ? interiorCardLocalOutlines() : []
 
+        let transitionDuration: TimeInterval = timingProfile == .gentleFast ? 0.4 : 0.5
+        let targetMouth = mouthRect(for: genieDirection)
         let started: Bool
         if useGlass {
             started = effect.play(
                 layer: plane.layer!,
                 source: cardRectBottomLeft,
                 viewport: viewportRect,
-                target: mouthRect,
-                direction: .bottom,
+                target: targetMouth,
+                direction: genieDirection,
                 opening: opening,
+                duration: transitionDuration,
+                timing: timingProfile,
                 backingScale: window.backingScaleFactor,
                 screen: window.screen,
                 liveShadowLayer: shadowPlane.layer,
                 liveMaterial: { [weak self] map, visible in
                     self?.glassBackdrop.update(outline: map(cardOutline), visible: visible)
+                    if useNativeInterior {
+                        self?.nativeInteriorBackdrop.update(
+                            outlines: interiorOutlines.map { map($0) },
+                            visible: visible
+                        )
+                    }
                 }
             ) { [weak self] in
                 self?.settled(opening)
@@ -662,9 +819,11 @@ final class Demo: NSObject, NSApplicationDelegate {
                 layer: plane.layer!,
                 source: cardRectBottomLeft,
                 viewport: viewportRect,
-                target: mouthRect,
-                direction: .bottom,
+                target: targetMouth,
+                direction: genieDirection,
                 opening: opening,
+                duration: transitionDuration,
+                timing: timingProfile,
                 backingScale: window.backingScaleFactor,
                 backdropMask: normalBackdropMask,
                 materialInset: 0,
@@ -684,9 +843,11 @@ final class Demo: NSObject, NSApplicationDelegate {
         updatePhaseLabel()
         plane.isHidden = !opening
         plane.layer?.shouldRasterize = false
-        let useGlass = mode == .glass && GenieNativeGlassBackdrop.isSupported
+        let activeMode = effectiveMode
+        let useGlass = activeMode.usesGlass
         normalBackdrop.isHidden = useGlass || !opening
         glassBackdrop.isHidden = !useGlass || !opening
+        nativeInteriorBackdrop.isHidden = activeMode != .nativeGlass || !opening
         shadowPlane.isHidden = !useGlass || !opening
     }
 
@@ -706,9 +867,15 @@ final class Demo: NSObject, NSApplicationDelegate {
                 guard #available(macOS 15.2, *) else { throw NativeRecordingError.unavailable }
                 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
                 try await Task.sleep(for: .seconds(1.5))
-                let materialDesc = mode == .glass
-                    ? "Hybrid Liquid Glass (native .glassEffect outer plate + _hasActiveAppearance + calibrated SDR interior glass)"
-                    : "NSVisualEffectView (within-window live blur)"
+                let materialDesc: String
+                switch effectiveMode {
+                case .glass:
+                    materialDesc = "Hybrid Liquid Glass (native .glassEffect outer plate + _hasActiveAppearance + calibrated SDR interior glass)"
+                case .nativeGlass:
+                    materialDesc = "Pure Native Liquid Glass (7 live .glassEffect plates + _hasActiveAppearance synced via liveMaterial)"
+                case .normal:
+                    materialDesc = "NSVisualEffectView (within-window live blur)"
+                }
                 let recorder = try NativeVideoCapture(
                     url: output.appendingPathComponent("genie-native.mp4"),
                     width: 1600,
@@ -727,7 +894,7 @@ final class Demo: NSObject, NSApplicationDelegate {
                 self.toggle()
                 try await Task.sleep(for: .seconds(1.1))
 
-                if mode == .glass {
+                if effectiveMode.usesGlass {
                     // Showcase Light appearance with open/close pass
                     appearance = .light
                     applyModeAndAppearance(resetBackdropOutline: true)
