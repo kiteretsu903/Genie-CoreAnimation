@@ -1,52 +1,43 @@
 # Genie-CoreAnimation
 
-Genie-style transitions for macOS layers, with opening, closing, mid-animation reversal, and three optical modes (**Normal**, **Hybrid Liquid Glass**, and **Pure Native Liquid Glass**). Built on [usagimaru’s GenieWarpMesh](https://github.com/usagimaru/GenieWarpMesh).
+Core Animation Genie transitions for macOS layers (open, close, mid-motion reversal) with **Normal**, **Hybrid Liquid Glass**, and **Pure Native Liquid Glass** modes. Built on [usagimaru’s GenieWarpMesh](https://github.com/usagimaru/GenieWarpMesh).
 
-## Modes
-
-`Genie-CoreAnimation` supports three rendering modes in the libraries (`GenieWarpMesh` + `GenieLiquidGlass`) and `GenieCADemo`:
-
-1. **Normal (`--mode normal`, macOS 14+):** Precomputed `CAMeshTransform` keyframes deform the foreground layer while a synchronized `CAShapeLayer` mask shapes a sibling `NSVisualEffectView` live blur backdrop.
-2. **Hybrid Liquid Glass (`--mode glass`, Recommended, macOS 26+):** Solves two macOS Liquid Glass pain points during Genie playback and panel usage:
-   - **No gray-out on focus loss:** Uses the runtime-checked private AppKit hook `_hasActiveAppearance` (`GenieGlassAppearance`) so native `.glassEffect` stays optically active even when the window or non-activating panel is unfocused.
-   - **Smooth animation without post-settle crossfades:** Keeps only the outer panel backdrop on live `.glassEffect(.regular)` (synced via `GenieLayerEffect` `liveMaterial` and `GenieNativeGlassBackdrop`), while interior capsules, segmented controls, circular buttons, and folder cards use calibrated SDR glass (`GenieCalibratedGlass`, calibrated to ~95% visual match with active native `.glassEffect(.regular)`), eliminating nested `GlassEffectContainer` SDF passes inside the mesh and avoiding runtime material swaps.
-3. **Pure Native Liquid Glass (`--mode native-glass`, macOS 26+, comparison baseline):** Our best-tuned all-native Liquid Glass path with zero SDR substitution (`GenieNativeGlassBackdrop.update(outlines:visible:)` synchronizes the outer backdrop and all 6 interior `.glassEffect(.regular)` control/folder plates every frame alongside `_hasActiveAppearance`). Real-world testing on **Apple M4** showed perceptible stutter when rebuilding multiple custom-path SDFs every frame (higher-tier GPUs may handle it more smoothly), which directly motivated the calibrated SDR interior glass in **Hybrid Liquid Glass** mode. Kept as an in-app runnable baseline for side-by-side GPU/smoothness comparison (no separate video).
-
-## Hybrid Liquid Glass Demo (macOS 26+)
+## Hybrid Liquid Glass (macOS 26+, Recommended)
 
 https://github.com/user-attachments/assets/0f99e2e3-f6bf-4ac5-83ab-bc49da7005eb
 
-60 fps video · Native outer `.glassEffect` + calibrated interior glass · Dark & Light modes · Mid-motion reversal
+60 fps · Native outer `.glassEffect` + calibrated SDR interior glass · Dark & Light · Mid-motion reversal
 
-```sh
-swift run -c release GenieCADemo --mode glass
-```
+Solves two macOS Liquid Glass issues:
+- **Stays active when unfocused:** Private `_hasActiveAppearance` hook (`GenieGlassAppearance`) prevents native `.glassEffect` from turning gray on focus loss.
+- **Smooth animation without crossfades:** Keeps live `.glassEffect(.regular)` on the outer backdrop only (`GenieNativeGlassBackdrop` + `liveMaterial`), while interior controls and folder cards use calibrated SDR glass (`GenieCalibratedGlass`, ~95% visual match to native Glass) with zero nested SDF rebuilds.
 
-## Normal Mode Demo (macOS 14+)
+## Normal Mode (macOS 14+)
 
 https://github.com/user-attachments/assets/54fe4025-6b50-47c9-b723-90f4ef5f1a61
 
-60 fps video · Live `NSVisualEffectView` blur · 0.5-second transitions
+60 fps · Live `NSVisualEffectView` blur · Precomputed `CAMeshTransform` keyframes
+
+## Modes
+
+| Mode | Flag | macOS | How it renders | Notes |
+| --- | --- | --- | --- | --- |
+| **Normal** | `--mode normal` | 14+ | `NSVisualEffectView` + `CAShapeLayer` mask + CA mesh keyframes | Smooth pure-CA baseline |
+| **Hybrid Liquid Glass** | `--mode glass` | 26+ | Native `.glassEffect` outer plate + `_hasActiveAppearance` + calibrated SDR interior glass | **Recommended:** smooth, zero runtime handoff |
+| **Pure Native Liquid Glass** | `--mode native-glass` | 26+ | Native `.glassEffect` on outer plate + all 6 interior plates via `liveMaterial` + `_hasActiveAppearance` | Runnable baseline; stuttered on **Apple M4** (higher-tier GPUs may run smoothly) |
+
+## Try it
 
 ```sh
+swift run -c release GenieCADemo              # defaults to Hybrid Glass on macOS 26+
 swift run -c release GenieCADemo --mode normal
-```
-
-To compare the all-native multi-SDF baseline on your Mac:
-
-```sh
 swift run -c release GenieCADemo --mode native-glass
-```
-
-Click **Toggle Genie** to open, close, or reverse the animation. All interactive switches are built directly into the demo window: **Normal / Hybrid Glass / Native Glass**, **Dark / Light**, **0.5s / 0.4s Fast** timing, **Bottom / Top / Left / Right** Genie direction, **Active Unfocused** (`_hasActiveAppearance`), and **Reduce Transparency**.
-
-```sh
 swift test -c release
 ```
 
-## Use in your app
+All switches are built into the demo window: **Normal / Hybrid Glass / Native Glass**, **Dark / Light**, **0.5s / 0.4s Fast**, **Bottom / Top / Left / Right**, **Active Unfocused**, and **Reduce Transparency**.
 
-Add the local package and choose `GenieWarpMesh` (Core Animation mesh transitions) and optionally `GenieLiquidGlass` (hybrid Liquid Glass backdrop, calibrated interior glass, CA hover/press physics, and focus-loss override):
+## Use in your app
 
 ```swift
 .package(path: "../Genie-CoreAnimation")
@@ -54,19 +45,15 @@ Add the local package and choose `GenieWarpMesh` (Core Animation mesh transition
 .target(name: "YourApp", dependencies: ["GenieWarpMesh", "GenieLiquidGlass"])
 ```
 
-- `GenieLayerEffect` plays Core Animation mesh keyframes for Normal mode or drives per-frame `CADisplayLink` optical outline updates via `liveMaterial` for Liquid Glass. The original window-based `GenieEffect` is also available.
-- `GenieGlassAppearance`, `GenieNativeGlassBackdrop`, `GenieCalibratedGlass`, and `GenieGlassInteraction` make up the `GenieLiquidGlass` module.
+- `GenieWarpMesh`: `GenieLayerEffect` (CA keyframes + `liveMaterial`), `GenieTimingProfile`, legacy `GenieEffect`.
+- `GenieLiquidGlass`: `GenieGlassAppearance`, `GenieNativeGlassBackdrop`, `GenieCalibratedGlass`, `GenieGlassInteraction`.
 
-See the [integration guide](docs/USAGE.md), [AppKit demo](Examples/GenieCADemo/main.swift), and [recording notes](docs/VIDEO.md).
+Docs: [Integration guide](docs/USAGE.md) · [Demo source](Examples/GenieCADemo/main.swift) · [Recording notes](docs/VIDEO.md)
 
 ## Compatibility
 
-Requires macOS 14+ and Swift 5.9+ (hybrid and pure native Liquid Glass require macOS 26+ at runtime and Xcode/macOS 26+ SDK to compile `.glassEffect`; older macOS / SDKs fall back cleanly to Normal mode while `GenieCalibratedGlass` remains available).
-
-Uses private APIs, including `CAMeshTransform` (plus `CGSSetWindowWarp` in the legacy `GenieEffect` path) and AppKit’s `_hasActiveAppearance`, all with runtime availability and signature checks. Future macOS compatibility and App Store acceptance are not guaranteed. Handle playback failure and Reduce Motion in your app.
+macOS 14+ · Swift 5.9+ (native `.glassEffect` requires macOS 26+ runtime & SDK; older systems fall back to Normal mode while `GenieCalibratedGlass` stays available). Uses runtime-checked private APIs (`CAMeshTransform`, `_hasActiveAppearance`, legacy `CGSSetWindowWarp`); future OS compatibility and App Store acceptance are not guaranteed.
 
 ## Credits
 
-Thank you to [usagimaru](https://github.com/usagimaru) for the original [GenieWarpMesh](https://github.com/usagimaru/GenieWarpMesh) implementation and geometry. Its history, copyright notice, and [MIT license](LICENSE) are preserved. [Bartosz Ciechanowski’s mesh-transform article](https://ciechanow.ski/mesh-transforms/) informed the runtime bridge.
-
-Original documentation: [English](UPSTREAM_README.md) · [Japanese](README_ja.md)
+Built on [usagimaru’s GenieWarpMesh](https://github.com/usagimaru/GenieWarpMesh) ([MIT](LICENSE)) and [Bartosz Ciechanowski’s mesh-transform article](https://ciechanow.ski/mesh-transforms/). Original docs: [English](UPSTREAM_README.md) · [Japanese](README_ja.md).
