@@ -29,6 +29,7 @@ public class GenieEffect {
 
 	/// アニメーションの長さ（秒）
 	public var duration: TimeInterval = 0.5
+	public var timingProfile: GenieTimingProfile = .standard
 
     /// Feed content through the target near edge, using the measured reversible path.
     public var passesThroughTarget = false
@@ -467,7 +468,7 @@ public class GenieEffect {
 		let retreatProgress: CGFloat
 		if animationCorrectedFrame != nil {
 			let rawDirectional = isReversed ? (1.0 - rawT) : rawT
-			let linearT = min(max(CGFloat(rawDirectional) / retreatEnd, 0.0), 1.0)
+			let linearT = min(max(CGFloat(passesThroughTarget ? timingProfile.value(rawDirectional) : rawDirectional) / retreatEnd, 0.0), 1.0)
 			retreatProgress = CGFloat(retreatEasingType.function(Double(linearT)))
 		} else {
 			retreatProgress = 0.0
@@ -484,7 +485,8 @@ public class GenieEffect {
 			let finalRetreat: CGFloat
 			if animationCorrectedFrame != nil {
 				let rawDir = isReversed ? (1.0 - cutoffEnd) : cutoffEnd
-				let lT = min(max(rawDir / retreatEnd, 0.0), 1.0)
+				let timedDir = passesThroughTarget ? CGFloat(timingProfile.value(Double(rawDir))) : rawDir
+				let lT = min(max(timedDir / retreatEnd, 0.0), 1.0)
 				finalRetreat = CGFloat(retreatEasingType.function(Double(lT)))
 			} else {
 				finalRetreat = 0.0
@@ -504,7 +506,7 @@ public class GenieEffect {
 
 	/// easingType に基づいてイージングを計算
 	private func genieEase(_ t: Double, reversed: Bool = false) -> Double {
-		var r = passesThroughTarget ? t : easingType.function(t)
+		var r = passesThroughTarget ? timingProfile.value(t) : easingType.function(t)
 		if reversed { r = 1.0 - r }
 		return r
 	}

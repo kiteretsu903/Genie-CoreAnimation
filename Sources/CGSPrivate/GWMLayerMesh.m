@@ -53,6 +53,9 @@ BOOL GWMAnimateLayerMesh(CALayer *layer,NSArray *values,NSArray<NSNumber *> *tim
         motion.values=values;motion.keyTimes=times;motion.duration=duration;
         motion.calculationMode=kCAAnimationLinear;
         motion.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        if (@available(macOS 12.0, *)) {
+            motion.preferredFrameRateRange=CAFrameRateRangeMake(80.0f,120.0f,120.0f);
+        }
         [layer addAnimation:motion forKey:key];return YES;
     } @catch(NSException *exception) { return NO; }
 }

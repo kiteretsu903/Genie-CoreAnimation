@@ -1,35 +1,44 @@
 # Demo recording
 
-`media/genie-ca-live-blur.mp4` records the running AppKit demo with an original glacier background, built-in macOS app icons, and ordinary live `NSVisualEffectView` blur. The blur stays outside the animated mesh; a synchronized shape mask follows the same trajectory as the icons and labels.
+`media/genie-ca-liquid-glass.mp4` and `media/genie-ca-live-blur.mp4` record the running AppKit demo over the bundled glacier background with built-in macOS app icons. Both keep live optical rendering outside the warped foreground mesh.
 
-The clip shows closing, opening, and a mid-motion reversal with 0.5-second transitions. A label beneath the title displays the live animation phase: Opening, Closing, Reversing, Expanded, or Collapsed. It is a real window recording, not a pre-rendered mesh illustration. Capture timing depends on the display and system load; an encoded frame rate is not a runtime compositor performance guarantee.
+- **`media/genie-ca-liquid-glass.mp4` (macOS 26+ Liquid Glass mode):** Keeps the outer panel backdrop on live native `.glassEffect(.regular)` (kept active across focus loss via `_hasActiveAppearance`), with interior header capsules, buttons, and folder cards rendered in calibrated SDR glass (`GenieCalibratedGlass`). Shows Dark close/open, a mid-motion reversal, Light close/open, and interactive segment switching.
+- **`media/genie-ca-live-blur.mp4` (Normal mode):** Uses an `NSVisualEffectView` (`.withinWindow`) behind the mesh with a synchronized `CAShapeLayer` outline mask.
 
-## Included capture
+Both clips are real ScreenCaptureKit window recordings, not pre-rendered illustrations. Capture timing depends on the display and system load; an encoded frame rate is not a runtime compositor performance guarantee.
 
-The included video is 1600 × 1200, exported at 60 fps from a variable-frame-rate ScreenCaptureKit recording. The capture delivered 163 changed frames with no encoder rejections. Among sample intervals shorter than 50 ms, the median interval was 16.61 ms (about 60 samples per second). Longer gaps include static holds. Export fills those gaps by repeating frames; it uses no optical-flow interpolation or generated motion frames. The actual timestamps are preserved in [`media/genie-ca-capture.json`](media/genie-ca-capture.json).
+## Included captures
+
+### Liquid Glass (`media/genie-ca-liquid-glass.mp4`)
+
+Exported as 1600 × 1200 at 60 fps (519 frames, 8.61 s) from a variable-frame-rate ScreenCaptureKit capture (`7.91 s` active span). The capture delivered **235 changed frames** with **0 encoder rejections**. Among sample intervals shorter than 50 ms (`227` intervals), the median interval was **16.83 ms** (~60 samples per second). Actual sample timestamps are preserved in [`media/genie-ca-liquid-glass-capture.json`](media/genie-ca-liquid-glass-capture.json).
+
+### Normal (`media/genie-ca-live-blur.mp4`)
+
+Exported as 1600 × 1200 at 60 fps from a variable-frame-rate ScreenCaptureKit recording. The capture delivered **163 changed frames** with **0 encoder rejections**. Among sample intervals shorter than 50 ms, the median interval was **16.61 ms** (~60 samples per second). Longer gaps include static holds. Export fills gaps by repeating frames without optical-flow interpolation. Actual timestamps are preserved in [`media/genie-ca-capture.json`](media/genie-ca-capture.json).
 
 ## Reproduce
 
-Recording requires macOS 15.2+ and Swift. Use a new output directory:
+Recording requires macOS 15.2+ and Swift (`--mode glass` requires macOS 26+). Use a new output directory:
 
 ```sh
-scripts/record-demo.sh /tmp/genie-live-recording
+scripts/record-demo.sh --mode glass /tmp/genie-glass-recording
 ```
 
-Select the **Genie-CoreAnimation** window in the macOS sharing picker. The recorder accepts only that demo window; it does not capture other windows, audio, or the pointer. It then runs the short animation sequence automatically and writes `genie-native.mp4` plus `capture.json` with the actual captured sample timestamps. The recorder requests up to 120 frames per second; unchanged frames can be reported as idle by ScreenCaptureKit.
+Select the **Genie-CoreAnimation** window in the macOS sharing picker (or pass `--auto-window` in automated runs with Screen Recording permission). The recorder accepts only that demo window and writes `genie-native.mp4` plus `capture.json` with the actual captured sample timestamps.
 
-To create the README video and poster from a successful capture:
+To export the README video and poster from a capture:
 
 ```sh
-ffmpeg -i /tmp/genie-live-recording/genie-native.mp4 -vf fps=60 \
+ffmpeg -i /tmp/genie-glass-recording/genie-native.mp4 -vf fps=60 \
   -c:v libx264 -crf 18 -preset slow -pix_fmt yuv420p \
-  -movflags +faststart -an docs/media/genie-ca-live-blur.mp4
-ffmpeg -ss 2.8 -i /tmp/genie-live-recording/genie-native.mp4 \
-  -frames:v 1 -q:v 2 docs/media/genie-ca-poster.jpg
+  -movflags +faststart -an docs/media/genie-ca-liquid-glass.mp4
+ffmpeg -ss 1.02 -i /tmp/genie-glass-recording/genie-native.mp4 \
+  -frames:v 1 -q:v 2 docs/media/genie-ca-liquid-glass-poster.jpg
 ```
 
-The helper creates an ad hoc signed temporary app bundle so the system picker can identify the demo. The built-in app icons are read from the installed operating system, so they vary with macOS version. The bundled glacier artwork is an original generated image.
+For Normal mode, pass `--mode normal` (the default when calling `scripts/record-demo.sh <dir>`).
 
 ## GitHub presentation
 
-The README uses a linked poster because repository-relative MP4 files are not guaranteed to play inline in GitHub Markdown. For an inline player after publication, upload the MP4 to the README editor and replace the poster/link with GitHub’s generated attachment URL.
+The README uses linked posters because repository-relative MP4 files are not guaranteed to play inline in GitHub Markdown.
