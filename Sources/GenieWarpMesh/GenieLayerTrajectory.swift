@@ -12,8 +12,9 @@ struct GenieLayerTrajectory {
     let pixel: CGFloat
     let easing: EasingType
     var timing: GenieTimingProfile = .standard
-    var columns: Int { vertical ? 2 : 20 }
-    var rows: Int { vertical ? 20 : 2 }
+    private static let axialSamples = 80
+    var columns: Int { vertical ? 2 : Self.axialSamples }
+    var rows: Int { vertical ? Self.axialSamples : 2 }
     private var vertical: Bool { direction == .bottom || direction == .top || direction == .auto }
     func local(_ point: CGPoint) -> CGPoint {
         CGPoint(x:(point.x-viewport.minX)/viewport.width,y:(point.y+viewport.maxY)/viewport.height)
@@ -42,8 +43,7 @@ struct GenieLayerTrajectory {
     }
     /// Maps the live backdrop's outline through exactly the same prepared mesh.
     /// Native behind-window blur cannot itself be rasterized/mesh transformed.
-    func materialOutline(at progress:Double,inset:CGFloat,radius:CGFloat) -> CGPath {
-        let mesh=points(at:progress)
+    func materialOutline(mesh:[CGPoint],inset:CGFloat,radius:CGFloat) -> CGPath {
         func map(_ p:CGPoint)->CGPoint {
             let x=min(1,max(0,p.x/source.width))*CGFloat(columns-1)
             let y=min(1,max(0,p.y/source.height))*CGFloat(rows-1)
@@ -62,15 +62,17 @@ struct GenieLayerTrajectory {
             let e=element.pointee
             switch e.type {
             case .moveToPoint:last=e.points[0];first=last;path.move(to:map(last))
-            case .addLineToPoint:
-                let end=e.points[0]
+            case .addLineToPoint, .closeSubpath:
+                // A rounded rect can start midway along the right edge. Its
+                // closing span must bend through the mesh like any other line.
+                let end = e.type == .closeSubpath ? first : e.points[0]
                 for i in 1...24 {let t=CGFloat(i)/24;path.addLine(to:map(CGPoint(x:last.x+(end.x-last.x)*t,y:last.y+(end.y-last.y)*t)))}
                 last=end
+                if e.type == .closeSubpath { path.closeSubpath() }
             case .addCurveToPoint:
                 let a=last,b=e.points[0],c=e.points[1],d=e.points[2]
                 for i in 1...8 {let t=CGFloat(i)/8,u=1-t;path.addLine(to:map(CGPoint(x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y)))}
                 last=d
-            case .closeSubpath:path.addLine(to:map(first));path.closeSubpath()
             default:break
             }
         }
@@ -200,9 +202,6 @@ struct GenieLayerTrajectory {
         flushLine()
         path.closeSubpath()
         return path
-    }
-    func mesh(at progress: Double) -> AnyObject? {
-        mesh(points:points(at:progress))
     }
     func mesh(points b: [CGPoint]) -> AnyObject? {
         let a=from

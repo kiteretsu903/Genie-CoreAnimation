@@ -20,11 +20,48 @@ final class GenieLayerTests: XCTestCase {
                 XCTAssertEqual(a.x,b.x,accuracy:0.000001); XCTAssertEqual(a.y,b.y,accuracy:0.000001)
             }
             for i in 0...120 {
-                XCTAssertTrue(path.points(at:Double(i)/120).allSatisfy { $0.x.isFinite && $0.y.isFinite })
-                XCTAssertEqual(path.points(at:Double(i)/120).count,40)
+                let points = path.points(at: Double(i) / 120)
+                XCTAssertTrue(points.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+                XCTAssertEqual(points.count, path.from.count)
             }
         }
     }
+
+    @MainActor func testOffCenterGenieOpensWithoutPullingTheRightEdgeBackIn() {
+        let source = CGRect(x: 8, y: 10, width: 1064, height: 784)
+        let target = CGRect(x: 232, y: 33.625, width: 46, height: 0.125)
+        let trajectory = GenieLayerTrajectory(
+            source: source, viewport: CGRect(x: 0, y: 0, width: 1080, height: 860),
+            target: target, direction: .bottom,
+            corrected: GenieEffect().computeCorrectedFrame(sourceFrame: source, targetFrame: target, direction: .bottom),
+            pixel: 0.5, easing: .easeInOutQuart
+        )
+        let body = CGRect(origin: .zero, size: source.size).insetBy(dx: 32, dy: 32)
+        let outline = CGPath(roundedRect: body, cornerWidth: 18, cornerHeight: 18, transform: nil)
+        for glass in [false, true] {
+            // Track the same screen scanlines as the panel passes through the neck.
+            var furthest = [Int: CGFloat]()
+            for frame in 8...16 {
+                let p = 1 - Double(frame) / 30
+                let mesh = trajectory.points(at: p)
+                let path = glass
+                    ? trajectory.nativeMaterialOutline(outline, at: p, mesh: mesh)
+                    : trajectory.materialOutline(mesh: mesh, inset: 32, radius: 18)
+                for y in stride(from: 630, through: 790, by: 20) {
+                    var lo = target.midX, hi = source.maxX
+                    XCTAssertTrue(path.contains(CGPoint(x: lo, y: CGFloat(y))))
+                    while hi - lo > 0.05 {
+                        let mid = (lo + hi) / 2
+                        if path.contains(CGPoint(x: mid, y: CGFloat(y))) { lo = mid } else { hi = mid }
+                    }
+                    XCTAssertGreaterThanOrEqual(lo + trajectory.pixel, furthest[y] ?? lo,
+                                                "glass=\(glass), frame=\(frame), y=\(y)")
+                    furthest[y] = max(lo, furthest[y] ?? lo)
+                }
+            }
+        }
+    }
+
     @MainActor func testInvalidGeometryFailsWithoutStarting() {
         let effect = GenieLayerEffect()
         XCTAssertFalse(effect.play(layer:CALayer(),source:.zero,viewport:.zero,target:.zero,direction:.bottom,opening:true) {})

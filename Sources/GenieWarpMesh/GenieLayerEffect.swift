@@ -143,11 +143,12 @@ import CGSPrivate
         values.reserveCapacity(count); paths.reserveCapacity(count); times.reserveCapacity(count)
         for i in 0..<count {
             let t = Double(i)/Double(count-1), p = from+(to-from)*t
-            guard let mesh = trajectory.mesh(at:p) else { cancel(); return false }
+            let points = trajectory.points(at:p)
+            guard let mesh = trajectory.mesh(points:points) else { cancel(); return false }
             values.append(mesh); times.append(NSNumber(value:t))
             if mask != nil {
                 var flip = CGAffineTransform(a:1,b:0,c:0,d:-1,tx:0,ty:trajectory.viewport.height)
-                paths.append(trajectory.materialOutline(at:p,inset:maskInset,radius:maskRadius).copy(using:&flip)!)
+                paths.append(trajectory.materialOutline(mesh:points,inset:maskInset,radius:maskRadius).copy(using:&flip)!)
             }
         }
         generation += 1; let token = generation
